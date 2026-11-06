@@ -2,11 +2,11 @@
 
 Model A: Claude, through the official Anthropic SDK.
 Model B: any OpenAI-compatible chat API (OpenAI, Google Gemini, Groq, ...)
-         through the official ``openai`` SDK and a configurable base URL.
+         through the official "openai" SDK and a configurable base URL.
 
 Keys and model names are read from environment variables or, when running on
-Streamlit, from ``st.secrets`` (see ``.streamlit/secrets.toml.example``).
-Every call returns an ``LLMResult`` with the text, token usage, latency and an
+Streamlit, from "st.secrets" (see .streamlit/secrets.toml.example).
+Every call returns an "LLMResult" with the text, token usage, latency and an
 estimated cost, which is what Q7 compares.
 """
 from __future__ import annotations
