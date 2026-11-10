@@ -1,0 +1,6 @@
+error_type,events,cases,explanation
+DURATION_OUTLIER,2,2,The waiting time before this event is far outside the usual range for this transition (IQR rule).
+LOW_PRECISION,5,5,The timestamp only has the hour (minutes and seconds are missing); the real time is somewhere inside that hour.
+MISSING,5,5,"No timestamp was recorded for this event, so it cannot be placed in time."
+NEGATIVE_GAP,5,5,"The event is timestamped before the previous event of the same case (negative waiting time). It was logged out of order, typically a clock or manual-entry error."
+ORDER_SWAP,14,7,"Approve Claim is timestamped before Evaluate Claim. A claim cannot be approved before it is evaluated, so the two timestamps were swapped."

@@ -1,0 +1,6 @@
+sequence by timestamp,cases
+Register Claim -> Verify Documents -> Evaluate Claim -> Approve Claim -> Close Claim,83
+Register Claim -> Verify Documents -> Approve Claim -> Evaluate Claim -> Close Claim,12
+Register Claim -> Verify Documents -> Approve Claim -> Close Claim -> Evaluate Claim,3
+Register Claim -> Evaluate Claim -> Approve Claim -> Close Claim -> Verify Documents,1
+Verify Documents -> Evaluate Claim -> Approve Claim -> Close Claim -> Register Claim,1
