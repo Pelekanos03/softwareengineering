@@ -66,21 +66,21 @@ with col2:
 
 ui.section("Explore", "Each area of the site answers a different question about the process.")
 FEATURES = [
-    ("views/data_quality.py", "🧪", "Data quality", "Four kinds of timestamp errors, found with plain rules and explained case by case."),
-    ("views/process_discovery.py", "🧭", "Process discovery", "Petri nets from the alpha, heuristics and inductive miners, before and after the repair."),
-    ("views/performance.py", "⏱️", "Performance", "Waiting times, cycle times, cost drivers and who does what."),
-    ("views/ask_data.py", "💬", "Ask the data", "Type a question in plain English and get a table and a chart back."),
-    ("views/claim_stories.py", "📖", "Claim stories", "Pick any claim and read what happened, where it got stuck and what it cost."),
-    ("views/repair_studio.py", "🛠️", "Repair studio", "Fix the timestamps with statistics, machine learning, or code written by an AI."),
+    ("views/data_quality.py", "Data quality", "Four kinds of timestamp errors, found with plain rules and explained case by case."),
+    ("views/process_discovery.py", "Process discovery", "Petri nets from the alpha, heuristics and inductive miners, before and after the repair."),
+    ("views/performance.py", "Performance", "Waiting times, cycle times, cost drivers and who does what."),
+    ("views/ask_data.py", "Ask the data", "Type a question in plain English and get a table and a chart back."),
+    ("views/claim_stories.py", "Claim stories", "Pick any claim and read what happened, where it got stuck and what it cost."),
+    ("views/repair_studio.py", "Repair studio", "Fix the timestamps with statistics, machine learning, or code written by an AI."),
 ]
 FEATURES = [f for f in FEATURES if (Path(__file__).resolve().parent.parent / f[0]).exists()]  # pages are added one by one while building
 for row in range(0, len(FEATURES), 3):
     cols = st.columns(3)
-    for col, (path, icon, title, text) in zip(cols, FEATURES[row:row + 3]):
+    for col, (path, title, text) in zip(cols, FEATURES[row:row + 3]):
         with col.container(border=True):
-            st.markdown(f"### {icon} {title}")
+            st.markdown(f"### {title}")
             st.write(text)
-            st.page_link(path, label=f"Open {title.lower()}", icon=":material/arrow_forward:")
+            st.page_link(path, label=f"Open {title.lower()}")
 
 ui.callout("<b>How the AI is used.</b> The language models never invent numbers. They write small pieces of "
            "code that run on the real data, or turn facts we computed into readable text, so every answer "

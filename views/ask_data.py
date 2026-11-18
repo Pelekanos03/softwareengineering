@@ -18,7 +18,7 @@ with settings[1]:
     df = ui.log_picker("ask_log")
 with settings[2]:
     st.write("")
-    if st.button("Clear chat", icon=":material/delete_sweep:", width="stretch"):
+    if st.button("Clear chat", width="stretch"):
         st.session_state["ask_history"] = []
 
 frame = query_engine.assistant_frame(df)
@@ -42,7 +42,7 @@ picked = None
 labels = list(SHORT)
 for row in range(0, len(labels), 3):
     for col, label in zip(st.columns(3), labels[row:row + 3]):
-        if col.button(label, width="stretch", key=f"chip_{label}", icon=":material/lightbulb:", help=SHORT[label]):
+        if col.button(label, width="stretch", key=f"chip_{label}", help=SHORT[label]):
             picked = SHORT[label]
 
 question = st.chat_input("Ask about the claims…") or picked
@@ -65,9 +65,9 @@ if question:
         history.append(answer(question))
 
 for ans in history:
-    with st.chat_message("user", avatar=":material/person:"):
+    with st.chat_message("user"):
         st.write(ans.question)
-    with st.chat_message("assistant", avatar=":material/insights:"):
+    with st.chat_message("assistant"):
         if ans.error:
             st.warning(ans.error)
         else:
