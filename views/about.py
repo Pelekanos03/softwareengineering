@@ -41,11 +41,11 @@ st.dataframe(pd.DataFrame([
 
 ui.section("Team")
 ui.cards([
-    {"icon": "🧭", "title": "Member 1", "text": "Data loading, data-quality rules, process discovery and the performance views. Assembles the report.",
+    {"title": "Member 1", "text": "Data loading, data-quality rules, process discovery and the performance views. Assembles the report.",
      "meta": "Data quality · Process discovery · Performance"},
-    {"icon": "💬", "title": "Member 2", "text": "AI layer, the website and its design system, the question assistant and claim stories. Deploys the site.",
+    {"title": "Member 2", "text": "AI layer, the website and its design system, the question assistant and claim stories. Deploys the site.",
      "meta": "Dashboard · Ask the data · Claim stories"},
-    {"icon": "🛠️", "title": "Member 3", "text": "Statistical, ML and AI-written repairs, the benchmark, the metrics and the cost study.",
+    {"title": "Member 3", "text": "Statistical, ML and AI-written repairs, the benchmark, the metrics and the cost study.",
      "meta": "Repair studio · Benchmark & cost"},
 ])
 

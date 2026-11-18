@@ -25,8 +25,7 @@ if "story_case" not in st.session_state:
     st.session_state["story_case"] = "Case_5"
 with settings[0]:
     case_id = st.selectbox("Claim", cases, key="story_case")
-    st.button("Surprise me", icon=":material/casino:",
-              on_click=lambda: st.session_state.update(story_case=random.choice(cases)))
+    st.button("Surprise me", on_click=lambda: st.session_state.update(story_case=random.choice(cases)))
 
 facts = trace_summary.trace_facts(df, case_id)
 steps = pd.DataFrame(facts["steps"])
@@ -70,7 +69,7 @@ else:
     st.caption("Rule-based version, built from the facts below. Use the button to have the AI write it.")
     if ai_res is not None:
         st.error(ai_res.error)
-if st.button("Write it with the AI", type="primary", icon=":material/edit_note:", disabled=not cfg.api_key,
+if st.button("Write it with the AI", type="primary", disabled=not cfg.api_key,
              help=None if cfg.api_key else "No API key configured for this model"):
     with st.spinner("Writing…"):
         _, res = trace_summary.summarise(df, case_id, cfg)

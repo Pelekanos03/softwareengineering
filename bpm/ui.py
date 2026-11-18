@@ -82,7 +82,6 @@ h1, h2, h3 { letter-spacing: -0.02em; color: #0f172a; }
 
 .cf-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 8px 0 16px 0; }
 .cf-card { background: #fff; border: 1px solid #e3e9f1; border-radius: 14px; padding: 18px 20px; height: 100%; }
-.cf-card .icon { font-size: 22px; }
 .cf-card h4 { margin: 8px 0 6px 0; font-size: 16px; font-weight: 700; color: #0f172a; }
 .cf-card p { margin: 0; color: #475569; font-size: 14px; line-height: 1.5; }
 .cf-card .meta { margin-top: 10px; font-size: 12px; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
@@ -165,8 +164,8 @@ def cards(items: list[dict]):
     for c in items:
         count = f'<span class="count">{_e(c["count"])}</span>' if c.get("count") is not None else ""
         meta = f'<div class="meta">{_e(c["meta"])}</div>' if c.get("meta") else ""
-        out.append(f'<div class="cf-card">{count}<div class="icon">{c.get("icon", "")}</div>'
-                   f'<h4>{_e(c["title"])}</h4><p>{_rich(c["text"])}</p>{meta}</div>')
+        out.append(f'<div class="cf-card">{count}<h4>{_e(c["title"])}</h4>'
+                   f'<p>{_rich(c["text"])}</p>{meta}</div>')
     st.markdown(f'<div class="cf-cards">{"".join(out)}</div>', unsafe_allow_html=True)
 
 
@@ -184,7 +183,7 @@ def process_flow(nodes: list[dict], arrows: list[str]):
         parts.append(f'<div class="cf-node" style="--c:{n.get("color", PALETTE[0])}">'
                      f'<div class="name">{_e(n["name"])}</div><div class="sub">{sub}</div></div>')
         if i < len(arrows):
-            parts.append(f'<div class="cf-arrow"><span class="line">⟶</span>{_e(arrows[i])}</div>')
+            parts.append(f'<div class="cf-arrow">{_e(arrows[i])}</div>')
     st.markdown(f'<div class="cf-flow">{"".join(parts)}</div>', unsafe_allow_html=True)
 
 
@@ -260,7 +259,7 @@ def model_picker(key: str = "model_choice", label: str = "AI model", container=N
                              format_func=lambda n: f"{n} · {models[n].model}")
     cfg = models[choice]
     if not cfg.api_key:
-        where.caption("⚠️ No API key for this model, so the AI is off. "
+        where.caption("No API key for this model, so the AI is off. "
                       "Built-in answers still work (README → API keys).")
     return cfg
 
