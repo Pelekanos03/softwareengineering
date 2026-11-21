@@ -1,0 +1,5 @@
+model,cv_mae_min,cv_std
+gradient_boosting,23.91,1.42
+random_forest,23.07,1.49
+ridge,23.36,1.77
+median per transition (in-sample),22.04,0.0
