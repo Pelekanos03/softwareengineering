@@ -1,0 +1,5 @@
+Activity,avg_wait_min,median_wait_min,total_wait_min,events,share_of_total_%
+Close Claim,76.97,71.5,7543.0,98,26.81
+Evaluate Claim,76.45,76.0,6804.0,89,24.19
+Verify Documents,75.51,74.0,7324.0,97,26.04
+Approve Claim,73.41,71.0,6460.0,88,22.96
