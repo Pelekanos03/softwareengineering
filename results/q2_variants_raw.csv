@@ -1,0 +1,6 @@
+variant,cases
+Register Claim -> Verify Documents -> Evaluate Claim -> Approve Claim -> Close Claim,83
+Register Claim -> Verify Documents -> Approve Claim -> Evaluate Claim -> Close Claim,12
+Register Claim -> Verify Documents -> Approve Claim -> Close Claim,3
+Register Claim -> Evaluate Claim -> Approve Claim -> Close Claim,1
+Verify Documents -> Evaluate Claim -> Approve Claim -> Close Claim,1

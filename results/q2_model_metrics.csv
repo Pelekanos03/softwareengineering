@@ -1,0 +1,7 @@
+log,miner,fitness,perc_fit_traces,precision,generalization,simplicity,places,transitions,arcs,sound
+raw,alpha,0.9367,0.0,1.0,0.8995,0.7647,8,5,15,False
+raw,heuristics,0.9773,84.0,1.0,0.7496,0.7778,8,6,16,True
+raw,inductive,1.0,100.0,0.729,0.6467,0.7391,8,9,20,True
+repaired,alpha,1.0,100.0,1.0,0.9,1.0,6,5,10,True
+repaired,heuristics,1.0,100.0,1.0,0.9,1.0,6,5,10,True
+repaired,inductive,1.0,100.0,1.0,0.9,1.0,6,5,10,True
