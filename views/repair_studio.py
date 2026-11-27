@@ -121,7 +121,7 @@ with tab_how:
          "text": "A <b>gradient boosting</b> model predicts the wait from the step, the previous step, the "
                  "employees, the costs and the weekday. It is chosen by 5-fold cross-validation.", "meta": "bpm/repair_ml.py"},
         {"icon": "🤖", "title": "AI-written code",
-         "text": "Claude and a second model each write their own repair for both approaches. We measure how "
+         "text": "Llama 3.3 and Gemini each write their own repair for both approaches. We measure how "
                  "correct their code is and how often it invents changes.", "meta": "bpm/llm_repair.py"},
     ])
     ui.callout("<b>Finding:</b> machine learning does not beat the median here (cross-validated error ≈ 23 min vs "

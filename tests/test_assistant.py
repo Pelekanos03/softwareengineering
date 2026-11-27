@@ -5,7 +5,7 @@ import pytest
 from bpm import llm_client, query_engine, trace_summary
 from bpm.safe_exec import UnsafeCodeError, run_snippet
 
-CFG = llm_client.ModelConfig("Model A", "anthropic", "fake-model", api_key="x")
+CFG = llm_client.ModelConfig("Model A", "openai_compatible", "fake-model", api_key="x")
 
 
 def fake(text):

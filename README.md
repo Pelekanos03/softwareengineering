@@ -40,9 +40,12 @@ pip install -r requirements.txt
 
 Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and fill in:
 
-* **Model A**: Claude, key from <https://console.anthropic.com> (`ANTHROPIC_API_KEY`)
-* **Model B**: any OpenAI-compatible API. The default is Google Gemini, with a free key from
-  <https://aistudio.google.com> (`MODEL_B_API_KEY`). To use OpenAI instead, change `MODEL_B_NAME` and `MODEL_B_BASE_URL`.
+Both models are free and use OpenAI-compatible APIs, so no credit card is needed:
+
+* **Model A**: Meta Llama 3.3 70B on Groq, free key from <https://console.groq.com/keys> (`MODEL_A_API_KEY`)
+* **Model B**: Google Gemini 2.5 Flash, free key from <https://aistudio.google.com/apikey> (`MODEL_B_API_KEY`)
+
+To use another provider, change `MODEL_X_NAME` and `MODEL_X_BASE_URL`.
 
 The same names also work as environment variables. Without keys, everything that does not
 need an LLM still works (Q1, Q2, reference repairs, built-in queries, rule-based summaries).

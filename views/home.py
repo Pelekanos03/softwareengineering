@@ -21,7 +21,7 @@ ui.hero(
     "ClaimFlow turns a raw claims event log into answers: where the data is wrong, how the process "
     "really runs, where time and money go, and what an AI assistant can tell you about any claim.",
     eyebrow=ui.APP_NAME,
-    badges=["pm4py process mining", "Claude + Gemini", "Streamlit", "100 claims · 500 events"],
+    badges=["pm4py process mining", "Llama + Gemini", "Streamlit", "100 claims · 500 events"],
 )
 
 ui.kpis([

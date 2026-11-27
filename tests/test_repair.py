@@ -57,7 +57,7 @@ def fake(text):
     return lambda cfg, system, user, max_tokens=0: llm_client.LLMResult(text, cfg.model, cfg.provider, 10, 20, 0.1)
 
 
-CFG = llm_client.ModelConfig("Model A", "anthropic", "fake-model", api_key="x")
+CFG = llm_client.ModelConfig("Model A", "openai_compatible", "fake-model", api_key="x")
 
 
 def test_llm_repair_code_is_executed_and_scored(log, monkeypatch):

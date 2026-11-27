@@ -1,8 +1,13 @@
 """A small wrapper that gives the two LLMs of the project the same interface.
 
-Model A: Claude, through the official Anthropic SDK.
-Model B: any OpenAI-compatible chat API (OpenAI, Google Gemini, Groq, ...)
-         through the official "openai" SDK and a configurable base URL.
+Both models are free-tier LLMs from two different providers, reached through
+their OpenAI-compatible chat APIs with the official "openai" SDK:
+
+Model A: Meta Llama 3.3 70B on Groq (free key at https://console.groq.com/keys)
+Model B: Google Gemini 2.5 Flash (free key at https://aistudio.google.com/apikey)
+
+Name, key and base URL of each model are settings, so any other
+OpenAI-compatible provider can be used without changing code.
 
 Keys and model names are read from environment variables or, when running on
 Streamlit, from "st.secrets" (see .streamlit/secrets.toml.example).
@@ -16,13 +21,12 @@ import time
 from dataclasses import dataclass, field
 
 # USD per million tokens (input, output). Edit if you use other models/prices.
+# Both default models are used on free tiers, so the real bill is $0; these are the
+# providers' paid-tier list prices, used to show what the same run would cost.
 PRICES = {
-    "claude-opus-5-5": (4.00, 20.00),
-    "claude-sonnet-5-5": (2.00, 10.00),
-    "claude-haiku-5-5": (0.10, 0.50),
-    "gpt-5-mini": (0.25, 2.00),
-    "gemini-2.5-flash": (0.30, 2.50),
     "llama-3.3-70b-versatile": (0.59, 0.79),
+    "gemini-2.5-flash": (0.30, 2.50),
+    "gpt-5-mini": (0.25, 2.00),
 }
 
 
@@ -62,21 +66,20 @@ class LLMResult:
 @dataclass
 class ModelConfig:
     label: str          # "Model A" / "Model B"
-    provider: str       # "anthropic" | "openai_compatible"
+    provider: str       # "openai_compatible"
     model: str
     api_key: str | None
     base_url: str | None = None
-    effort: str = "low"  # Anthropic only
 
 
 def configured_models() -> dict[str, ModelConfig]:
     return {
         "Model A": ModelConfig(
             label="Model A",
-            provider="anthropic",
-            model=_setting("MODEL_A_NAME", "claude-opus-5-5"),
-            api_key=_setting("ANTHROPIC_API_KEY"),
-            effort=_setting("MODEL_A_EFFORT", "low"),
+            provider="openai_compatible",
+            model=_setting("MODEL_A_NAME", "llama-3.3-70b-versatile"),
+            api_key=_setting("MODEL_A_API_KEY"),
+            base_url=_setting("MODEL_A_BASE_URL", "https://api.groq.com/openai/v1"),
         ),
         "Model B": ModelConfig(
             label="Model B",
@@ -93,40 +96,6 @@ def configured_models() -> dict[str, ModelConfig]:
 
 def available_models() -> dict[str, ModelConfig]:
     return {k: v for k, v in configured_models().items() if v.api_key}
-
-
-def _call_anthropic(cfg: ModelConfig, system: str, user: str, max_tokens: int) -> LLMResult:
-    import anthropic
-
-    client = anthropic.Anthropic(api_key=cfg.api_key)
-    start = time.perf_counter()
-    try:
-        response = client.beta.messages.create(
-            model=cfg.model,
-            max_tokens=max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            output_config={"effort": cfg.effort},
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-        )
-    except anthropic.APIStatusError as e:
-        return LLMResult("", cfg.model, cfg.provider, latency_s=time.perf_counter() - start,
-                         error=f"API error {e.status_code}: {e.message}")
-    except anthropic.APIConnectionError as e:
-        return LLMResult("", cfg.model, cfg.provider, latency_s=time.perf_counter() - start,
-                         error=f"Connection error: {e}")
-    latency = time.perf_counter() - start
-    if response.stop_reason == "refusal":
-        return LLMResult("", cfg.model, cfg.provider, latency_s=latency, error="Model refused")
-    text = "".join(b.text for b in response.content if b.type == "text")
-    return LLMResult(
-        text, cfg.model, cfg.provider,
-        input_tokens=response.usage.input_tokens,
-        output_tokens=response.usage.output_tokens,
-        latency_s=latency,
-        extra={"stop_reason": response.stop_reason},
-    )
 
 
 def _call_openai_compatible(cfg: ModelConfig, system: str, user: str,
@@ -161,8 +130,6 @@ def _call_openai_compatible(cfg: ModelConfig, system: str, user: str,
 def complete(cfg: ModelConfig, system: str, user: str, max_tokens: int = 8000) -> LLMResult:
     if not cfg.api_key:
         return LLMResult("", cfg.model, cfg.provider, error=f"No API key set for {cfg.label}")
-    if cfg.provider == "anthropic":
-        return _call_anthropic(cfg, system, user, max_tokens)
     return _call_openai_compatible(cfg, system, user, max_tokens)
 
 
