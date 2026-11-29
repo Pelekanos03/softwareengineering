@@ -4,13 +4,14 @@ Both models are free-tier LLMs from two different providers, reached through
 their OpenAI-compatible chat APIs with the official "openai" SDK:
 
 Model A: Meta Llama 3.3 70B on Groq (free key at https://console.groq.com/keys)
-Model B: Google Gemini 2.5 Flash (free key at https://aistudio.google.com/apikey)
+Model B: Google Gemini Flash, latest stable (free key at https://aistudio.google.com/apikey)
 
 Name, key and base URL of each model are settings, so any other
 OpenAI-compatible provider can be used without changing code.
 
-Keys and model names are read from environment variables or, when running on
-Streamlit, from "st.secrets" (see .streamlit/secrets.toml.example).
+Keys and model names are read from environment variables, from a ".env" file in
+the project root (see .env.example) or, when running on Streamlit, from
+"st.secrets" (see .streamlit/secrets.toml.example).
 Every call returns an "LLMResult" with the text, token usage, latency and an
 estimated cost, which is what Q7 compares.
 """
@@ -26,8 +27,36 @@ from dataclasses import dataclass, field
 PRICES = {
     "llama-3.3-70b-versatile": (0.59, 0.79),
     "gemini-2.5-flash": (0.30, 2.50),
+    # "gemini-flash-latest" points at Google's current Flash model; priced like 2.5 Flash.
+    "gemini-flash-latest": (0.30, 2.50),
     "gpt-5-mini": (0.25, 2.00),
 }
+
+
+_ENV_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+
+
+def _load_env_file(path: str = _ENV_FILE) -> None:
+    """Read KEY=VALUE lines from the project's .env file into os.environ.
+
+    Variables already set in the environment win, so a real environment variable
+    always overrides the file. Blank lines and lines starting with # are ignored.
+    """
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip().removeprefix("export ").strip()
+            value = value.strip().strip('"').strip("'")
+            if key and value and key not in os.environ:
+                os.environ[key] = value
+
+
+_load_env_file()
 
 
 def _setting(name: str, default: str | None = None) -> str | None:
@@ -84,7 +113,7 @@ def configured_models() -> dict[str, ModelConfig]:
         "Model B": ModelConfig(
             label="Model B",
             provider="openai_compatible",
-            model=_setting("MODEL_B_NAME", "gemini-2.5-flash"),
+            model=_setting("MODEL_B_NAME", "gemini-flash-latest"),
             api_key=_setting("MODEL_B_API_KEY"),
             base_url=_setting(
                 "MODEL_B_BASE_URL",
@@ -98,25 +127,51 @@ def available_models() -> dict[str, ModelConfig]:
     return {k: v for k, v in configured_models().items() if v.api_key}
 
 
+def _error_detail(e) -> str:
+    """The provider's own error text (Gemini wraps it in a list), else the SDK message."""
+    body = e.body[0] if isinstance(e.body, list) and e.body else e.body
+    if isinstance(body, dict):
+        inner = body.get("error", body)
+        if isinstance(inner, dict) and inner.get("message"):
+            return inner["message"]
+    return e.message
+
+
 def _call_openai_compatible(cfg: ModelConfig, system: str, user: str,
                             max_tokens: int) -> LLMResult:
     import openai
 
-    client = openai.OpenAI(api_key=cfg.api_key, base_url=cfg.base_url)
+    # A finite timeout so a stalled request fails instead of freezing the page;
+    # the SDK's own retries are off because the loop below handles them.
+    timeout = float(_setting("LLM_TIMEOUT_S", "180") or 180)
+    client = openai.OpenAI(api_key=cfg.api_key, base_url=cfg.base_url,
+                           timeout=timeout, max_retries=0)
     start = time.perf_counter()
-    try:
-        response = client.chat.completions.create(
-            model=cfg.model,
-            max_tokens=max_tokens,
-            messages=[{"role": "system", "content": system},
-                      {"role": "user", "content": user}],
-        )
-    except openai.APIStatusError as e:
-        return LLMResult("", cfg.model, cfg.provider, latency_s=time.perf_counter() - start,
-                         error=f"API error {e.status_code}: {e.message}")
-    except openai.APIConnectionError as e:
-        return LLMResult("", cfg.model, cfg.provider, latency_s=time.perf_counter() - start,
-                         error=f"Connection error: {e}")
+    # Free tiers often answer 429 (rate limit) or 503 (model busy) for a moment,
+    # so those are retried a few times with a growing pause before giving up.
+    retry_codes = {429, 500, 502, 503, 504}
+    attempts = 4
+    for attempt in range(attempts):
+        try:
+            response = client.chat.completions.create(
+                model=cfg.model,
+                max_tokens=max_tokens,
+                messages=[{"role": "system", "content": system},
+                          {"role": "user", "content": user}],
+            )
+            break
+        except openai.APIStatusError as e:
+            if e.status_code in retry_codes and attempt < attempts - 1:
+                time.sleep(2 * 2 ** attempt)
+                continue
+            return LLMResult("", cfg.model, cfg.provider, latency_s=time.perf_counter() - start,
+                             error=f"API error {e.status_code}: {_error_detail(e)}")
+        except openai.APIConnectionError as e:  # also covers timeouts
+            if attempt < attempts - 1:
+                time.sleep(2 * 2 ** attempt)
+                continue
+            return LLMResult("", cfg.model, cfg.provider, latency_s=time.perf_counter() - start,
+                             error=f"Connection error: {e}")
     latency = time.perf_counter() - start
     usage = response.usage
     return LLMResult(
