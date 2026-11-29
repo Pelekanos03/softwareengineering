@@ -141,7 +141,11 @@ def _call_openai_compatible(cfg: ModelConfig, system: str, user: str,
                             max_tokens: int) -> LLMResult:
     import openai
 
-    client = openai.OpenAI(api_key=cfg.api_key, base_url=cfg.base_url)
+    # A finite timeout so a stalled request fails instead of freezing the page;
+    # the SDK's own retries are off because the loop below handles them.
+    timeout = float(_setting("LLM_TIMEOUT_S", "180") or 180)
+    client = openai.OpenAI(api_key=cfg.api_key, base_url=cfg.base_url,
+                           timeout=timeout, max_retries=0)
     start = time.perf_counter()
     # Free tiers often answer 429 (rate limit) or 503 (model busy) for a moment,
     # so those are retried a few times with a growing pause before giving up.
@@ -162,7 +166,7 @@ def _call_openai_compatible(cfg: ModelConfig, system: str, user: str,
                 continue
             return LLMResult("", cfg.model, cfg.provider, latency_s=time.perf_counter() - start,
                              error=f"API error {e.status_code}: {_error_detail(e)}")
-        except openai.APIConnectionError as e:
+        except openai.APIConnectionError as e:  # also covers timeouts
             if attempt < attempts - 1:
                 time.sleep(2 * 2 ** attempt)
                 continue
