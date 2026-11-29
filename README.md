@@ -38,12 +38,14 @@ pip install -r requirements.txt
 
 ### API keys (two LLMs)
 
-Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and fill in:
+Copy `.env.example` to `.env` in the project root and paste your two keys after the `=`
+(or, for Streamlit Cloud, copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`).
+Both files are in `.gitignore`, so the keys are never committed.
 
 Both models are free and use OpenAI-compatible APIs, so no credit card is needed:
 
 * **Model A**: Meta Llama 3.3 70B on Groq, free key from <https://console.groq.com/keys> (`MODEL_A_API_KEY`)
-* **Model B**: Google Gemini 2.5 Flash, free key from <https://aistudio.google.com/apikey> (`MODEL_B_API_KEY`)
+* **Model B**: Google Gemini Flash (`gemini-flash-latest`; Google closed `gemini-2.5-flash` to new keys), free key from <https://aistudio.google.com/apikey> (`MODEL_B_API_KEY`)
 
 To use another provider, change `MODEL_X_NAME` and `MODEL_X_BASE_URL`.
 

@@ -18,7 +18,7 @@ ui.process_flow(
     [
         {"name": "Event log", "color": ui.PALETTE[0], "lines": ["CSV and XES", "100 claims, 500 events", "bpm/data_loader.py"]},
         {"name": "Analytics", "color": ui.PALETTE[1], "lines": ["error detection", "process discovery", "repair + evaluation"]},
-        {"name": "AI layer", "color": ui.PALETTE[2], "lines": ["Model A: Llama 3.3 (Groq)", "Model B: Gemini 2.5 Flash", "bpm/llm_client.py"]},
+        {"name": "AI layer", "color": ui.PALETTE[2], "lines": ["Model A: Llama 3.3 (Groq)", "Model B: Gemini Flash", "bpm/llm_client.py"]},
         {"name": "Website", "color": ui.PALETTE[6], "lines": ["Streamlit pages", "shared design system", "bpm/ui.py"]},
     ],
     ["clean data", "facts & code", "answers"],
@@ -54,5 +54,5 @@ for label, cfg in llm_client.configured_models().items():
     state = ui.pill("connected", "ok") if cfg.api_key else ui.pill("no key · offline", "bad")
     st.markdown(f"**{label}** &nbsp; `{cfg.model}` via {cfg.provider.replace('_', '-')} &nbsp; {state}",
                 unsafe_allow_html=True)
-st.caption("Keys are read from .streamlit/secrets.toml or environment variables (see README).")
+st.caption("Keys are read from .env, .streamlit/secrets.toml or environment variables (see README).")
 ui.footer()
