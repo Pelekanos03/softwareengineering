@@ -74,3 +74,27 @@ def repair(df):
     assert run.error is None
     s = score(run.repaired, damaged, truth)
     assert s["TP"] == 5 and s["hallucination"] == 1.0  # it changed only the missing ones, to a wrong day
+
+
+def test_crashing_llm_code_gets_one_fix_up_retry(log, monkeypatch):
+    broken = "```python\ndef repair(df):\n    return df['NoSuchColumn']\n```"
+    fixed = '''```python
+def repair(df):
+    out = df.copy()
+    out["Timestamp_repaired"] = out["Timestamp"]
+    return out
+```'''
+    prompts = []
+
+    def fake_complete(cfg, system, user, max_tokens=0):
+        prompts.append(user)
+        text = broken if len(prompts) == 1 else fixed
+        return llm_client.LLMResult(text, cfg.model, cfg.provider, 10, 20, 0.1)
+
+    monkeypatch.setattr(llm_client, "complete", fake_complete)
+    damaged, _ = make_benchmark(log, 0)
+    run = llm_repair.run(CFG, "statistical", damaged)
+    assert run.error is None and run.attempts == 2
+    assert "NoSuchColumn" in run.first_error
+    assert "NoSuchColumn" in prompts[1]                    # the error was sent back
+    assert run.llm.input_tokens == 20 and run.llm.output_tokens == 40  # both calls counted

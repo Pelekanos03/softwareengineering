@@ -21,7 +21,6 @@ SITE = {  # section -> [(file, title)]
         ("views/repair_studio.py", "Repair studio"),
         ("views/benchmark.py", "Benchmark & cost"),
     ],
-    "Project": [("views/about.py", "Method & team")],
 }
 
 # Only list pages whose file exists, so the site also runs while it is being built page by page.

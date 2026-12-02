@@ -79,12 +79,16 @@ with tab_ai:
         st.code(llm_repair.APPROACHES[approach or "statistical"], language="markdown")
     if st.button("Generate and test repair code", type="primary", icon=":material/play_arrow:", disabled=not cfg.api_key):
         with st.spinner(f"{cfg.model} is writing code…"):
-            code, res = llm_repair.generate_code(cfg, approach or "statistical")
-        st.session_state["repair_run"] = (code, res, approach or "statistical", int(seed))
+            # If the code crashes on the real log, the error is sent back once for a fix.
+            code, res, history = llm_repair.generate_working_code(cfg, approach or "statistical", log)
+        st.session_state["repair_run"] = (code, res, approach or "statistical", int(seed), history)
     run = st.session_state.get("repair_run")
     if run:
-        code, res, appr, sd = run
+        code, res, appr, sd, history = run
         ui.usage_caption(res)
+        if len(history) > 1:
+            st.info(f"The first version crashed ({history[0][1]}), so the error was sent back once and "
+                    "the AI fixed its code. Time and tokens above include both calls.")
         if not res.ok:
             st.error(res.error)
         else:
@@ -121,7 +125,7 @@ with tab_how:
          "text": "A <b>gradient boosting</b> model predicts the wait from the step, the previous step, the "
                  "employees, the costs and the weekday. It is chosen by 5-fold cross-validation.", "meta": "bpm/repair_ml.py"},
         {"icon": "🤖", "title": "AI-written code",
-         "text": "Llama 3.3 and Gemini each write their own repair for both approaches. We measure how "
+         "text": "gpt-oss-120b and Gemini each write their own repair for both approaches. We measure how "
                  "correct their code is and how often it invents changes.", "meta": "bpm/llm_repair.py"},
     ])
     ui.callout("<b>Finding:</b> machine learning does not beat the median here (cross-validated error ≈ 23 min vs "

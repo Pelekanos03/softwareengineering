@@ -3,8 +3,8 @@
 Both models are free-tier LLMs from two different providers, reached through
 their OpenAI-compatible chat APIs with the official "openai" SDK:
 
-Model A: Meta Llama 3.3 70B on Groq (free key at https://console.groq.com/keys)
-Model B: Google Gemini Flash, latest stable (free key at https://aistudio.google.com/apikey)
+Model A: OpenAI gpt-oss-120b (open-weight) on Groq (free key at https://console.groq.com/keys)
+Model B: Google Gemini 2.5 Flash (free key at https://aistudio.google.com/apikey)
 
 Name, key and base URL of each model are settings, so any other
 OpenAI-compatible provider can be used without changing code.
@@ -25,10 +25,8 @@ from dataclasses import dataclass, field
 # Both default models are used on free tiers, so the real bill is $0; these are the
 # providers' paid-tier list prices, used to show what the same run would cost.
 PRICES = {
-    "llama-3.3-70b-versatile": (0.59, 0.79),
+    "openai/gpt-oss-120b": (0.15, 0.60),
     "gemini-2.5-flash": (0.30, 2.50),
-    # "gemini-flash-latest" points at Google's current Flash model; priced like 2.5 Flash.
-    "gemini-flash-latest": (0.30, 2.50),
     "gpt-5-mini": (0.25, 2.00),
 }
 
@@ -99,6 +97,9 @@ class ModelConfig:
     model: str
     api_key: str | None
     base_url: str | None = None
+    # Free tiers limit requests per minute: calls to this model are spaced at least
+    # this many seconds apart (0 = no pacing). Only back-to-back calls ever wait.
+    min_interval_s: float = 0.0
 
 
 def configured_models() -> dict[str, ModelConfig]:
@@ -106,19 +107,22 @@ def configured_models() -> dict[str, ModelConfig]:
         "Model A": ModelConfig(
             label="Model A",
             provider="openai_compatible",
-            model=_setting("MODEL_A_NAME", "llama-3.3-70b-versatile"),
+            model=_setting("MODEL_A_NAME", "openai/gpt-oss-120b"),
             api_key=_setting("MODEL_A_API_KEY"),
             base_url=_setting("MODEL_A_BASE_URL", "https://api.groq.com/openai/v1"),
+            min_interval_s=float(_setting("MODEL_A_MIN_INTERVAL_S", "0") or 0),
         ),
         "Model B": ModelConfig(
             label="Model B",
             provider="openai_compatible",
-            model=_setting("MODEL_B_NAME", "gemini-flash-latest"),
+            model=_setting("MODEL_B_NAME", "gemini-2.5-flash"),
             api_key=_setting("MODEL_B_API_KEY"),
             base_url=_setting(
                 "MODEL_B_BASE_URL",
                 "https://generativelanguage.googleapis.com/v1beta/openai/",
             ),
+            # Gemini's free tier allows only a few requests per minute.
+            min_interval_s=float(_setting("MODEL_B_MIN_INTERVAL_S", "12") or 0),
         ),
     }
 
@@ -137,6 +141,41 @@ def _error_detail(e) -> str:
     return e.message
 
 
+_last_call: dict[str, float] = {}
+
+
+def _pace(cfg: ModelConfig) -> None:
+    """Wait, if needed, so calls to one model stay min_interval_s apart."""
+    if cfg.min_interval_s <= 0:
+        return
+    key = f"{cfg.base_url}|{cfg.model}"
+    wait = _last_call.get(key, float("-inf")) + cfg.min_interval_s - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    _last_call[key] = time.monotonic()
+
+
+def _retry_wait(e, attempt: int) -> float:
+    """Seconds to wait before retrying: what the provider asks for, else a growing pause.
+
+    Groq sends a "retry-after" header and Gemini says "retry in 7.6s" in the message;
+    free tiers count tokens per minute, so the wait can be close to a minute.
+    """
+    import re
+
+    wait = 2 * 2 ** attempt
+    asked = None
+    try:
+        asked = float(e.response.headers.get("retry-after"))
+    except (AttributeError, TypeError, ValueError):
+        m = re.search(r"(?:retry|try again) in ([0-9.]+)\s*(ms|s)", _error_detail(e), re.I)
+        if m:
+            asked = float(m.group(1)) / (1000 if m.group(2).lower() == "ms" else 1)
+    if asked is not None:
+        wait = max(wait, asked + 1)
+    return min(wait, 90.0)
+
+
 def _call_openai_compatible(cfg: ModelConfig, system: str, user: str,
                             max_tokens: int) -> LLMResult:
     import openai
@@ -150,8 +189,9 @@ def _call_openai_compatible(cfg: ModelConfig, system: str, user: str,
     # Free tiers often answer 429 (rate limit) or 503 (model busy) for a moment,
     # so those are retried a few times with a growing pause before giving up.
     retry_codes = {429, 500, 502, 503, 504}
-    attempts = 4
+    attempts = 5
     for attempt in range(attempts):
+        _pace(cfg)
         try:
             response = client.chat.completions.create(
                 model=cfg.model,
@@ -162,7 +202,7 @@ def _call_openai_compatible(cfg: ModelConfig, system: str, user: str,
             break
         except openai.APIStatusError as e:
             if e.status_code in retry_codes and attempt < attempts - 1:
-                time.sleep(2 * 2 ** attempt)
+                time.sleep(_retry_wait(e, attempt))
                 continue
             return LLMResult("", cfg.model, cfg.provider, latency_s=time.perf_counter() - start,
                              error=f"API error {e.status_code}: {_error_detail(e)}")

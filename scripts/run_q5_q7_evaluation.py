@@ -60,6 +60,7 @@ side.to_csv(_setup.RESULTS / "q5_reference_repairs.csv", index=False)
  .to_csv(_setup.RESULTS / "repaired_log_ml.csv", index=False))
 
 # LLM runs: each model writes code for each approach; the code is scored on the benchmark.
+first_try_runs = []
 if args.llm:
     code_dir = _setup.RESULTS / "llm_code"
     code_dir.mkdir(exist_ok=True)
@@ -69,39 +70,71 @@ if args.llm:
     for label, cfg in models.items():
         for approach in llm_repair.APPROACHES:
             print(f"{label} ({cfg.model}) - {approach} ...", flush=True)
-            code, res = llm_repair.generate_code(cfg, approach)
-            slug = f"{label.replace(' ', '_')}_{approach}"
-            (code_dir / f"{slug}.py").write_text(f"# {cfg.model}\n{code}\n")
-            for seed in range(args.llm_seeds):
-                damaged, truth = make_benchmark(log, seed)
-                row = {"model": f"{label} ({cfg.model})", "approach": approach, "seed": seed,
-                       "llm_time_s": res.latency_s, "input_tokens": res.input_tokens,
-                       "output_tokens": res.output_tokens, "cost_usd": res.cost_usd}
-                if not res.ok or not code:
-                    runs.append({**row, "status": f"llm error: {res.error}", "exec_time_s": 0.0})
-                    continue
-                repaired, elapsed, err = llm_repair.execute(code, damaged)
+            # Generate the code; if it crashes on the real log, the error (never the answer
+            # key) is sent back once for a fix. Both attempts are scored.
+            first_code, first_res = llm_repair.generate_code(cfg, approach)
+            attempts = [(first_code, first_res, first_res)]
+            if first_res.ok and first_code:
+                _, _, err = llm_repair.execute(first_code, log)
                 if err:
-                    # Code that crashes counts as a fully failed (hallucinated) repair.
-                    runs.append({**row, "status": f"code error: {err}", "exec_time_s": elapsed,
-                                 "accuracy": 0.0, "precision": 0.0, "recall": 0.0, "f1": 0.0,
-                                 "correction_acc": 0.0, "hallucination": 1.0})
-                    continue
-                runs.append({**row, "status": "ok", "exec_time_s": elapsed,
-                             **score(repaired, damaged, truth)})
-            # Apply the same code to the real log for inspection.
+                    print(f"  first try failed on the real log ({err}); asking for a fix ...", flush=True)
+                    code2, res2 = llm_repair.fix_code(cfg, approach, first_code, err)
+                    attempts.append((code2, res2, llm_repair._add(first_res, res2)))
+            slug = f"{label.replace(' ', '_')}_{approach}"
+            for i, (code, _, _) in enumerate(attempts):
+                suffix = "" if i == len(attempts) - 1 else "_first_try"
+                (code_dir / f"{slug}{suffix}.py").write_text(f"# {cfg.model}, attempt {i + 1}\n{code}\n")
+            for i, (code, res, total) in enumerate(attempts):
+                # Scored rows: the first try, and the final code (the first try again if it worked).
+                targets = []
+                if i == 0:
+                    targets.append(first_try_runs)
+                if i == len(attempts) - 1:
+                    targets.append(runs)
+                for target in targets:
+                    usage = res if target is first_try_runs else total
+                    for seed in range(args.llm_seeds):
+                        damaged, truth = make_benchmark(log, seed)
+                        row = {"model": f"{label} ({cfg.model})", "approach": approach, "seed": seed,
+                               "attempts": 1 if target is first_try_runs else len(attempts),
+                               "llm_time_s": usage.latency_s, "input_tokens": usage.input_tokens,
+                               "output_tokens": usage.output_tokens, "cost_usd": usage.cost_usd}
+                        if not res.ok or not code:
+                            target.append({**row, "status": f"llm error: {res.error}", "exec_time_s": 0.0,
+                                           "accuracy": 0.0, "precision": 0.0, "recall": 0.0, "f1": 0.0,
+                                           "correction_acc": 0.0, "hallucination": 1.0})
+                            continue
+                        repaired, elapsed, err = llm_repair.execute(code, damaged)
+                        if err:
+                            # Code that crashes counts as a fully failed (hallucinated) repair.
+                            target.append({**row, "status": f"code error: {err}", "exec_time_s": elapsed,
+                                           "accuracy": 0.0, "precision": 0.0, "recall": 0.0, "f1": 0.0,
+                                           "correction_acc": 0.0, "hallucination": 1.0})
+                            continue
+                        target.append({**row, "status": "ok", "exec_time_s": elapsed,
+                                       **score(repaired, damaged, truth)})
+            # Apply the final code to the real log for inspection.
+            code = attempts[-1][0]
             repaired, _, err = llm_repair.execute(code, log) if code else (None, 0, "no code")
             if repaired is not None:
                 repaired.to_csv(_setup.RESULTS / f"repaired_log_{slug}.csv", index=False)
 
 runs = pd.DataFrame(runs)
 runs.to_csv(_setup.RESULTS / "q6_runs.csv", index=False)
+if first_try_runs:
+    pd.DataFrame(first_try_runs).to_csv(_setup.RESULTS / "q6_runs_first_try.csv", index=False)
 
 # Q6 tables (rows = solution, columns = model).
 with open(_setup.RESULTS / "q6_tables.md", "w") as fh:
     for metric, table in metric_tables(runs).items():
         fh.write(f"### {metric}\n\n{table.to_markdown()}\n\n")
         print(f"\n{metric}\n{table}")
+    if first_try_runs:
+        # The same metrics for the LLM code as first written, before the one fix-up retry.
+        first = pd.concat([runs[runs["model"].str.startswith("reference")], pd.DataFrame(first_try_runs)])
+        fh.write("## First try only (before the retry)\n\n")
+        for metric, table in metric_tables(first).items():
+            fh.write(f"### {metric} (first try)\n\n{table.to_markdown()}\n\n")
 
 # Q7 time and cost per (model, approach).
 cost = (runs.groupby(["model", "approach"])

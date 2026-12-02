@@ -25,7 +25,6 @@ It answers the eight questions of *Εργασία ΒΡΜ-GenAI* on `data/insuran
 | Process analytics | Data quality · Process discovery · Performance (waits, cycle time, cost, who does what) |
 | AI workspace | Ask the data (chat) · Claim stories |
 | Timestamp lab | Repair studio · Benchmark & cost |
-| Project | Method & team (architecture, assignment map, AI status) |
 
 ## Setup
 
@@ -44,8 +43,8 @@ Both files are in `.gitignore`, so the keys are never committed.
 
 Both models are free and use OpenAI-compatible APIs, so no credit card is needed:
 
-* **Model A**: Meta Llama 3.3 70B on Groq, free key from <https://console.groq.com/keys> (`MODEL_A_API_KEY`)
-* **Model B**: Google Gemini Flash (`gemini-flash-latest`; Google closed `gemini-2.5-flash` to new keys), free key from <https://aistudio.google.com/apikey> (`MODEL_B_API_KEY`)
+* **Model A**: OpenAI gpt-oss-120b (open-weight) on Groq, free key from <https://console.groq.com/keys> (`MODEL_A_API_KEY`)
+* **Model B**: Google Gemini 2.5 Flash (`gemini-2.5-flash`), free key from <https://aistudio.google.com/apikey> (`MODEL_B_API_KEY`)
 
 To use another provider, change `MODEL_X_NAME` and `MODEL_X_BASE_URL`.
 

@@ -20,9 +20,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
+import sklearn
 
 from . import llm_client
 from .data_loader import ACTIVITY_ORDER
+
+# A pandas 3 change that code written for pandas 2 often trips over.
+PANDAS3_NOTE = (" (e.g. in pandas 3 groupby().apply() no longer passes the grouping columns to the function)"
+                if int(pd.__version__.split(".")[0]) >= 3 else "")
 
 COMMON = f"""You are a process-mining engineer. An insurance-claims event log has timestamp errors.
 
@@ -45,7 +50,21 @@ that returns a DataFrame with columns CaseID, Activity, Timestamp_repaired (ISO 
 "YYYY-MM-DDTHH:MM:SS") for EVERY input row. Detect the faulty events yourself, change only
 those, and leave every correct timestamp exactly as it is.
 You may use pandas, numpy, scipy and scikit-learn only. No file or network access, no printing.
+The code runs with Python {sys.version_info.major}.{sys.version_info.minor}, pandas {pd.__version__} and scikit-learn {sklearn.__version__}:
+write code for these versions{PANDAS3_NOTE}.
 Reply with a single ```python code block containing the imports and the function."""
+
+FIX_PROMPT = """Your function `repair(df)` failed when it was run on the event log:
+
+```python
+{code}
+```
+
+Error (last line of the traceback):
+    {error}
+
+Fix the bug and return the complete corrected code, same task and same rules as before.
+Reply with a single ```python code block."""
 
 APPROACHES = {
     "statistical": COMMON + """
@@ -81,12 +100,55 @@ class LLMRepairRun:
     repaired: pd.DataFrame | None
     exec_time_s: float = 0.0
     error: str | None = None
+    attempts: int = 1
+    first_error: str | None = None
+
+
+def _add(a: llm_client.LLMResult, b: llm_client.LLMResult) -> llm_client.LLMResult:
+    """One LLMResult for two calls: times and tokens add up, the last call's text and error win."""
+    return llm_client.LLMResult(b.text, b.model, b.provider,
+                                input_tokens=a.input_tokens + b.input_tokens,
+                                output_tokens=a.output_tokens + b.output_tokens,
+                                latency_s=a.latency_s + b.latency_s, error=b.error)
 
 
 def generate_code(cfg: llm_client.ModelConfig, approach: str) -> tuple[str, llm_client.LLMResult]:
     res = llm_client.complete(cfg, "You write correct, self-contained Python code.",
                               APPROACHES[approach], max_tokens=8000)
     return (llm_client.extract_code(res.text) if res.ok else ""), res
+
+
+def fix_code(cfg: llm_client.ModelConfig, approach: str, code: str,
+             error: str) -> tuple[str, llm_client.LLMResult]:
+    """Send the crashing code and its error back to the model once, for a corrected version."""
+    res = llm_client.complete(cfg, "You write correct, self-contained Python code.",
+                              APPROACHES[approach] + "\n\n" + FIX_PROMPT.format(code=code, error=error),
+                              max_tokens=8000)
+    return (llm_client.extract_code(res.text) if res.ok else ""), res
+
+
+def generate_working_code(cfg: llm_client.ModelConfig, approach: str, log: pd.DataFrame,
+                          retries: int = 1) -> tuple[str, llm_client.LLMResult, list[tuple[str, str | None]]]:
+    """Generate code and, if it crashes on the given (real) log, ask for a fix up to `retries` times.
+
+    Only the error message is sent back, never the answer key, so a retry cannot leak
+    the benchmark. Returns the final code, the combined usage of all calls and the
+    list of (code, error) per attempt.
+    """
+    code, res = generate_code(cfg, approach)
+    history: list[tuple[str, str | None]] = []
+    total = res
+    for attempt in range(retries + 1):
+        if not res.ok or not code:
+            history.append((code, res.error or "no code returned"))
+            break
+        _, _, err = execute(code, log)
+        history.append((code, err))
+        if err is None or attempt == retries:
+            break
+        code, res = fix_code(cfg, approach, code, err)
+        total = _add(total, res)
+    return code, total, history
 
 
 def execute(code: str, df: pd.DataFrame, timeout_s: int = 180) -> tuple[pd.DataFrame | None, float, str | None]:
@@ -113,9 +175,13 @@ def execute(code: str, df: pd.DataFrame, timeout_s: int = 180) -> tuple[pd.DataF
     return out, elapsed, None
 
 
-def run(cfg: llm_client.ModelConfig, approach: str, df: pd.DataFrame) -> LLMRepairRun:
-    code, res = generate_code(cfg, approach)
+def run(cfg: llm_client.ModelConfig, approach: str, df: pd.DataFrame,
+        retries: int = 1) -> LLMRepairRun:
+    code, res, history = generate_working_code(cfg, approach, df, retries)
+    first_error = history[0][1] if history else None
     if not res.ok or not code:
-        return LLMRepairRun(cfg.label, approach, res, code, None, error=res.error or "no code returned")
+        return LLMRepairRun(cfg.label, approach, res, code, None, error=res.error or "no code returned",
+                            attempts=len(history), first_error=first_error)
     repaired, elapsed, err = execute(code, df)
-    return LLMRepairRun(cfg.label, approach, res, code, repaired, elapsed, err)
+    return LLMRepairRun(cfg.label, approach, res, code, repaired, elapsed, err,
+                        attempts=len(history), first_error=first_error)

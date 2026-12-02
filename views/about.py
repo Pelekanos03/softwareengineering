@@ -18,7 +18,7 @@ ui.process_flow(
     [
         {"name": "Event log", "color": ui.PALETTE[0], "lines": ["CSV and XES", "100 claims, 500 events", "bpm/data_loader.py"]},
         {"name": "Analytics", "color": ui.PALETTE[1], "lines": ["error detection", "process discovery", "repair + evaluation"]},
-        {"name": "AI layer", "color": ui.PALETTE[2], "lines": ["Model A: Llama 3.3 (Groq)", "Model B: Gemini Flash", "bpm/llm_client.py"]},
+        {"name": "AI layer", "color": ui.PALETTE[2], "lines": ["Model A: gpt-oss-120b (Groq)", "Model B: Gemini 2.5 Flash", "bpm/llm_client.py"]},
         {"name": "Website", "color": ui.PALETTE[6], "lines": ["Streamlit pages", "shared design system", "bpm/ui.py"]},
     ],
     ["clean data", "facts & code", "answers"],
