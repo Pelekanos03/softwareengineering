@@ -36,12 +36,11 @@ st.dataframe(pd.DataFrame([
     ("Q5", "Repair with 2 AIs × statistical / ML", "Repair studio", "bpm/repair_*.py, bpm/llm_repair.py"),
     ("Q6", "2×2 accuracy / precision / recall tables", "Benchmark & cost", "bpm/benchmark.py, bpm/evaluation.py"),
     ("Q7", "Time and token cost", "Benchmark & cost", "scripts/run_q5_q7_evaluation.py"),
-    ("Q8", "Report with the web link", "–", "report/ → report.docx"),
 ], columns=["Question", "Asked", "Page", "Code"]), hide_index=True, width="stretch")
 
 ui.section("Team")
 ui.cards([
-    {"title": "Member 1", "text": "Data loading, data-quality rules, process discovery and the performance views. Assembles the report.",
+    {"title": "Member 1", "text": "Data loading, data-quality rules, process discovery and the performance views.",
      "meta": "Data quality · Process discovery · Performance"},
     {"title": "Member 2", "text": "AI layer, the website and its design system, the question assistant and claim stories. Deploys the site.",
      "meta": "Dashboard · Ask the data · Claim stories"},

@@ -1,7 +1,7 @@
 # ClaimFlow Insights: process mining and LLMs on an insurance-claims log
 
 Team project for **ΜΗΥΠ 521 – Advanced Topics in Software Engineering** (2026–2027).
-It answers the eight questions of *Εργασία ΒΡΜ-GenAI* on `data/insurance_claims_log.csv` / `.xes`
+It answers questions Q1–Q7 of *Εργασία ΒΡΜ-GenAI* on `data/insurance_claims_log.csv` / `.xes`
 (100 cases, 500 events).
 
 | Question | Where |
@@ -12,7 +12,6 @@ It answers the eight questions of *Εργασία ΒΡΜ-GenAI* on `data/insuran
 | Q4 trace summary with enhancement | `bpm/trace_summary.py`, page **Claim stories** |
 | Q5 timestamp repair, 2 LLMs × statistical / ML | `bpm/repair_statistical.py`, `bpm/repair_ml.py`, `bpm/llm_repair.py`, page **Repair studio** |
 | Q6 2×2 metric tables, Q7 time and cost | `bpm/benchmark.py`, `bpm/evaluation.py`, `scripts/run_q5_q7_evaluation.py`, page **Benchmark & cost** |
-| Q8 report | `report/sections/*.md` → `scripts/build_report.py` → `report/report.docx` |
 
 ## The website
 
@@ -58,18 +57,16 @@ python scripts/run_q1_errors.py              # Q1 tables + figure
 python scripts/run_q2_discovery.py           # Q2 Petri nets (raw and repaired)
 python scripts/run_q3_q4_examples.py --llm   # Q3/Q4 example answers from both LLMs
 python scripts/run_q5_q7_evaluation.py --llm # Q5-Q7 benchmark of all approaches
-python scripts/build_report.py               # Q8 report/report.docx
 streamlit run app.py                         # the GUI
 pytest -q                                    # tests (no API keys needed)
 ```
 
-## Deploy the GUI (web link for the report)
+## Deploy the GUI
 
 1. Push this repository to GitHub.
 2. On <https://share.streamlit.io> choose **Create app**, select the repo, branch `main` and file `app.py`.
 3. Under **Advanced settings → Secrets**, paste the contents of your `secrets.toml`.
 4. `packages.txt` installs Graphviz on Streamlit Cloud automatically.
-5. Put the resulting `https://….streamlit.app` link on the first page of the report (`report/sections/00_cover.md`).
 
 ## How the LLMs are used
 
@@ -82,6 +79,6 @@ every answer checkable and is what makes the hallucination metric of Q6 measurab
 
 | Member | Part |
 |---|---|
-| Member 1 | Data loading, Q1 error detection, Q2 process discovery, performance page, report assembly |
+| Member 1 | Data loading, Q1 error detection, Q2 process discovery, performance page |
 | Member 2 | LLM client, website design system and dashboard, Q3 assistant, Q4 claim stories, deployment |
 | Member 3 | Q5 statistical / ML / LLM repair, benchmark, Q6 metrics, Q7 cost study |
