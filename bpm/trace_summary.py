@@ -68,7 +68,9 @@ def trace_facts(df: pd.DataFrame, case_id: str) -> dict:
             "step": bottleneck["step"],
             "activity": bottleneck["activity"],
             "wait": _fmt_minutes(bottleneck["wait_min"]),
-            "times_slower_than_typical": round(bottleneck["wait_min"] / bottleneck["typical_wait_min"], 2),
+            "ratio_to_typical_wait": round(bottleneck["wait_min"] / bottleneck["typical_wait_min"], 2),
+            "compared_with_typical": "longer than usual"
+            if bottleneck["wait_min"] > bottleneck["typical_wait_min"] else "shorter than or equal to usual",
         },
         "data_quality_warnings": [f"step {s['step']} ({s['activity']}): {s['timestamp_problem']}"
                                   for s in steps if s["timestamp_problem"]],
@@ -81,7 +83,7 @@ of one claim (a trace of an event log) as JSON and write a short summary for a m
 Write 4-6 sentences of plain prose that:
 - tell the story of the claim in order: who did each step and how long it took,
 - compare its duration and cost with the average claim,
-- name the bottleneck step and how much slower it was than usual,
+- name the bottleneck step and compare its wait with the usual wait (ratio_to_typical_wait below 1 means it was faster than usual),
 - mention the operational cost in USD,
 - mention any timestamp problems and that the related durations are uncertain.
 Use only numbers that appear in the JSON. Do not invent causes, people or amounts."""
@@ -105,7 +107,7 @@ def template_summary(facts: dict) -> str:
     if facts["bottleneck"]:
         b = facts["bottleneck"]
         parts.append(f"The bottleneck was step {b['step']} ({b['activity']}), {b['wait']}, "
-                     f"{b['times_slower_than_typical']}x the usual waiting time.")
+                     f"{b['ratio_to_typical_wait']}x the usual waiting time.")
     if facts["data_quality_warnings"]:
         parts.append("Timestamp problems: " + "; ".join(facts["data_quality_warnings"]) + ".")
     return " ".join(parts)
