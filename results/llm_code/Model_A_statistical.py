@@ -1,48 +1,8 @@
-# openai/gpt-oss-120b, attempt 1
+# openai/gpt-oss-120b, attempt 3
 import pandas as pd
 import numpy as np
-from datetime import datetime, timedelta
+from typing import List, Tuple, Dict
 
-# ----------------------------------------------------------------------
-# Helper functions
-# ----------------------------------------------------------------------
-def _parse_timestamp(ts: str):
-    """
-    Parse a timestamp string.
-    Returns (datetime or pd.NaT, is_truncated_flag)
-    """
-    if pd.isna(ts):
-        return pd.NaT, False
-
-    ts = str(ts).strip()
-    # hour‑only like "2026-09-13T16"
-    if len(ts) <= 13:            # "YYYY-MM-DDTHH"
-        try:
-            dt = datetime.strptime(ts, "%Y-%m-%dT%H")
-            return pd.Timestamp(dt), True
-        except Exception:
-            return pd.NaT, False
-    else:
-        try:
-            dt = datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S")
-            return pd.Timestamp(dt), False
-        except Exception:
-            # fallback to pandas (it can cope with many ISO variants)
-            try:
-                dt = pd.to_datetime(ts, errors="coerce")
-                return dt, False
-            except Exception:
-                return pd.NaT, False
-
-
-def _format_iso(ts: pd.Timestamp) -> str:
-    """Return ISO string with seconds."""
-    return ts.strftime("%Y-%m-%dT%H:%M:%S")
-
-
-# ----------------------------------------------------------------------
-# Main repair function
-# ----------------------------------------------------------------------
 def repair(df: pd.DataFrame) -> pd.DataFrame:
     """
     Repair timestamps in an insurance‑claims event log.
@@ -56,18 +16,14 @@ def repair(df: pd.DataFrame) -> pd.DataFrame:
     Returns
     -------
     pd.DataFrame
-        Columns: CaseID, Activity, Timestamp_repaired (ISO string)
+        Columns: CaseID, Activity, Timestamp_repaired (ISO “YYYY-MM-DDTHH:MM:SS”)
     """
-    # ------------------------------------------------------------------
-    # 1. Parse timestamps and keep auxiliary flags
-    # ------------------------------------------------------------------
-    parsed = df["Timestamp"].apply(_parse_timestamp)
-    df["_ts_parsed"] = parsed.apply(lambda x: x[0])
-    df["_truncated"] = parsed.apply(lambda x: x[1])
+    # ------------------------------------------------------------------ #
+    # 1. basic setup
+    # ------------------------------------------------------------------ #
+    df = df.copy()
 
-    # ------------------------------------------------------------------
-    # 2. Compute typical (median) waiting times per transition
-    # ------------------------------------------------------------------
+    # expected order of activities
     order = [
         "Register Claim",
         "Verify Documents",
@@ -75,175 +31,193 @@ def repair(df: pd.DataFrame) -> pd.DataFrame:
         "Approve Claim",
         "Close Claim",
     ]
+    order_map = {act: i for i, act in enumerate(order)}
 
-    # Build a DataFrame with one row per case containing the parsed timestamps
-    case_groups = df.groupby("CaseID", sort=False)
-    # container for waiting times per transition
-    wait_deltas = { (order[i], order[i+1]): [] for i in range(len(order)-1) }
+    # ------------------------------------------------------------------ #
+    # 2. parse timestamps, detect truncated strings
+    # ------------------------------------------------------------------ #
+    orig_ts = df["Timestamp"]
 
-    for case_id, grp in case_groups:
-        # keep only the first occurrence of each activity (should be exactly one)
-        act_to_ts = { row.Activity: row._ts_parsed for _, row in grp.iterrows() }
-        act_to_trunc = { row.Activity: row._truncated for _, row in grp.iterrows() }
+    # convert to datetime, invalid / missing become NaT
+    parsed_ts = pd.to_datetime(orig_ts, errors="coerce")
+    df["_ts"] = parsed_ts
 
-        # consider only transitions where both timestamps exist,
-        # are not truncated, and are in correct order
-        for i in range(len(order)-1):
-            a_cur, a_nxt = order[i], order[i+1]
-            ts_cur = act_to_ts.get(a_cur, pd.NaT)
-            ts_nxt = act_to_ts.get(a_nxt, pd.NaT)
-            trunc_cur = act_to_trunc.get(a_cur, False)
-            trunc_nxt = act_to_trunc.get(a_nxt, False)
+    # a truncated timestamp has the exact shape YYYY‑MM‑DDTHH (13 characters)
+    truncated_mask = (
+        orig_ts.notna()
+        & orig_ts.str.fullmatch(r"^\d{4}-\d{2}-\d{2}T\d{2}$")
+    ).fillna(False)
 
-            if pd.notna(ts_cur) and pd.notna(ts_nxt) and not trunc_cur and not trunc_nxt:
-                delta = ts_nxt - ts_cur
-                if delta.total_seconds() > 0:
-                    wait_deltas[(a_cur, a_nxt)].append(delta)
-
-    # median waiting time per transition (as Timedelta)
-    median_wait = {}
-    for key, deltas in wait_deltas.items():
-        if deltas:
-            median_wait[key] = pd.Series(deltas).median()
+    # ------------------------------------------------------------------ #
+    # 3. Global statistics (used for estimation)
+    # ------------------------------------------------------------------ #
+    # 3.1 median minute‑second offset inside the hour for each activity
+    hour_offset: Dict[str, pd.Timedelta] = {}
+    for act in order:
+        mask = (
+            (df["Activity"] == act)
+            & df["_ts"].notna()
+            & ~truncated_mask
+        )
+        if mask.any():
+            offsets = df.loc[mask, "_ts"] - df.loc[mask, "_ts"].dt.floor("h")
+            hour_offset[act] = offsets.median()
         else:
-            # fallback default of 60 minutes if we have no data
-            median_wait[key] = pd.Timedelta(minutes=60)
+            hour_offset[act] = pd.Timedelta(minutes=30)   # fallback
 
-    # ------------------------------------------------------------------
-    # 3. Repair each case
-    # ------------------------------------------------------------------
-    repaired_ts = [pd.NaT] * len(df)   # placeholder for repaired timestamps
+    # 3.2 median waiting time for each consecutive transition
+    wait_seconds: Dict[Tuple[str, str], List[float]] = {
+        (a_from, a_to): [] for a_from, a_to in zip(order[:-1], order[1:])
+    }
 
-    for case_id, grp in case_groups:
-        # keep original row order (the log order)
-        indices = grp.index.tolist()
-        activities = grp["Activity"].tolist()
-        ts_vals = grp["_ts_parsed"].tolist()
-        truncated = grp["_truncated"].tolist()
+    for case_id, g in df.groupby("CaseID", sort=False):
+        g = g.assign(_order=g["Activity"].map(order_map))
+        g = g.sort_values("_order")
+        acts = g["Activity"].values
+        times = g["_ts"].values          # numpy.datetime64 values
 
-        # Build a dict for quick activity → position
-        act_pos = {act: i for i, act in enumerate(activities)}
-
-        # 3a. Detect swapped Evaluate / Approve timestamps
-        if "Evaluate Claim" in act_pos and "Approve Claim" in act_pos:
-            i_eval = act_pos["Evaluate Claim"]
-            i_app  = act_pos["Approve Claim"]
-            ts_eval = ts_vals[i_eval]
-            ts_app  = ts_vals[i_app]
-
-            if pd.notna(ts_eval) and pd.notna(ts_app):
-                if ts_eval > ts_app:
-                    # swap timestamps and their truncation flags
-                    ts_vals[i_eval], ts_vals[i_app] = ts_app, ts_eval
-                    truncated[i_eval], truncated[i_app] = truncated[i_app], truncated[i_eval]
-
-        # 3b. Forward pass – enforce ordering and fill missing / bad values
-        for i, act in enumerate(order):
-            # locate the row belonging to this activity in the current case
-            if act not in act_pos:
-                continue  # activity missing entirely – nothing to repair here
-            idx = act_pos[act]
-            cur_ts = ts_vals[idx]
-
-            # treat truncated timestamps as missing (they lack minute precision)
-            if truncated[idx]:
-                cur_ts = pd.NaT
-
-            # negative waiting time detection (relative to previous activity)
-            if i > 0:
-                prev_act = order[i-1]
-                if prev_act in act_pos:
-                    prev_idx = act_pos[prev_act]
-                    prev_ts = ts_vals[prev_idx]
-                    # if previous is missing, we cannot judge yet – will be handled later
-                    if pd.notna(prev_ts) and pd.notna(cur_ts):
-                        if cur_ts < prev_ts:
-                            cur_ts = pd.NaT  # mark as faulty
-
-            # repair if missing or still NaT
-            if pd.isna(cur_ts):
-                # try to infer from previous activity
-                if i > 0 and prev_act in act_pos:
-                    prev_idx = act_pos[prev_act]
-                    prev_ts = ts_vals[prev_idx]
-                    if pd.notna(prev_ts):
-                        cur_ts = prev_ts + median_wait[(prev_act, act)]
-                # if still missing, try to infer from next activity (backward)
-                if pd.isna(cur_ts) and i < len(order)-1:
-                    next_act = order[i+1]
-                    if next_act in act_pos:
-                        next_idx = act_pos[next_act]
-                        next_ts = ts_vals[next_idx]
-                        if pd.notna(next_ts):
-                            cur_ts = next_ts - median_wait[(act, next_act)]
-
-                # final fallback: use date of any known timestamp in the case
-                if pd.isna(cur_ts):
-                    # pick first non‑null timestamp for the date component
-                    known_ts = next((t for t in ts_vals if pd.notna(t)), None)
-                    if known_ts is None:
-                        # completely unknown case – use an arbitrary date (today)
-                        base_date = pd.Timestamp(datetime.now().date())
-                    else:
-                        base_date = pd.Timestamp(known_ts.date())
-                    # place it at 08:00 plus cumulative medians up to this step
-                    cum = timedelta()
-                    for j in range(i):
-                        prev_a = order[j]
-                        nxt_a = order[j+1]
-                        cum += median_wait[(prev_a, nxt_a)].to_pytimedelta()
-                    cur_ts = base_date + pd.Timedelta(hours=8) + pd.Timedelta(cum)
-
-            # store the repaired timestamp (and mark as non‑truncated now)
-            ts_vals[idx] = cur_ts
-            truncated[idx] = False
-
-        # 3c. Backward pass – catch any remaining NaT (should be rare)
-        for i in reversed(range(len(order))):
-            act = order[i]
-            if act not in act_pos:
+        for i in range(len(g) - 1):
+            a1, a2 = acts[i], acts[i + 1]
+            if (a1, a2) not in wait_seconds:
                 continue
-            idx = act_pos[act]
-            cur_ts = ts_vals[idx]
-            if pd.isna(cur_ts):
-                # infer from next activity
-                if i < len(order)-1:
-                    next_act = order[i+1]
-                    if next_act in act_pos:
-                        next_idx = act_pos[next_act]
-                        next_ts = ts_vals[next_idx]
+            t1, t2 = times[i], times[i + 1]
+            if pd.notna(t1) and pd.notna(t2):
+                # t2 - t1 yields numpy.timedelta64; convert to seconds safely
+                diff_sec = (pd.Timestamp(t2) - pd.Timestamp(t1)).total_seconds()
+                if diff_sec >= 0:        # ignore negative waiting (errors)
+                    wait_seconds[(a1, a2)].append(diff_sec)
+
+    median_wait: Dict[Tuple[str, str], pd.Timedelta] = {}
+    for trans, lst in wait_seconds.items():
+        if lst:
+            median_wait[trans] = pd.Timedelta(seconds=np.median(lst))
+        else:
+            median_wait[trans] = pd.Timedelta(minutes=60)   # generic fallback
+
+    # 3.3 global median timestamp per activity (final fallback)
+    global_median: Dict[str, pd.Timestamp] = {}
+    for act in order:
+        mask = (df["Activity"] == act) & df["_ts"].notna()
+        if mask.any():
+            global_median[act] = df.loc[mask, "_ts"].median()
+        else:
+            global_median[act] = pd.Timestamp("2000-01-01")
+
+    # ------------------------------------------------------------------ #
+    # 4. Repair per case
+    # ------------------------------------------------------------------ #
+    repaired_frames: List[pd.DataFrame] = []
+
+    for case_id, g in df.groupby("CaseID", sort=False):
+        g = g.copy()
+        g["_order"] = g["Activity"].map(order_map)
+        g = g.sort_values("_order")               # work on logical order
+
+        acts = g["Activity"].values
+        ts = g["_ts"].values                       # mutable numpy array
+        orig = g["Timestamp"].values
+
+        # --------------------------------------------------------------
+        # 4.1 swap swapped timestamps of Evaluate / Approve
+        # --------------------------------------------------------------
+        try:
+            i_eval = list(acts).index("Evaluate Claim")
+            i_approv = list(acts).index("Approve Claim")
+            t_eval, t_approv = ts[i_eval], ts[i_approv]
+            if pd.notna(t_eval) and pd.notna(t_approv) and t_approv < t_eval:
+                ts[i_eval], ts[i_approv] = t_approv, t_eval
+        except ValueError:
+            pass  # missing activity – nothing to swap
+
+        # --------------------------------------------------------------
+        # 4.2 go through activities in order and repair
+        # --------------------------------------------------------------
+        for idx, act in enumerate(order):
+            if act not in acts:
+                continue
+            pos = list(acts).index(act)
+
+            # ----- truncated timestamps -----
+            if pd.isna(ts[pos]) and isinstance(orig[pos], str) and len(orig[pos]) == 13:
+                hour_dt = pd.to_datetime(orig[pos], format="%Y-%m-%dT%H")
+                ts[pos] = hour_dt + hour_offset[act]
+
+            # ----- missing timestamps -----
+            if pd.isna(ts[pos]):
+                # estimate from previous activity
+                if idx > 0:
+                    prev_act = order[idx - 1]
+                    if prev_act in acts:
+                        prev_pos = list(acts).index(prev_act)
+                        prev_ts = ts[prev_pos]
+                        if pd.notna(prev_ts):
+                            ts[pos] = pd.Timestamp(prev_ts) + median_wait[(prev_act, act)]
+
+                # if still missing, estimate from next activity
+                if pd.isna(ts[pos]) and idx < len(order) - 1:
+                    next_act = order[idx + 1]
+                    if next_act in acts:
+                        next_pos = list(acts).index(next_act)
+                        next_ts = ts[next_pos]
                         if pd.notna(next_ts):
-                            cur_ts = next_ts - median_wait[(act, next_act)]
-                # final fallback as in forward pass
-                if pd.isna(cur_ts):
-                    known_ts = next((t for t in ts_vals if pd.notna(t)), None)
-                    if known_ts is None:
-                        base_date = pd.Timestamp(datetime.now().date())
-                    else:
-                        base_date = pd.Timestamp(known_ts.date())
-                    cum = timedelta()
-                    for j in range(i):
-                        prev_a = order[j]
-                        nxt_a = order[j+1]
-                        cum += median_wait[(prev_a, nxt_a)].to_pytimedelta()
-                    cur_ts = base_date + pd.Timedelta(hours=8) + pd.Timedelta(cum)
+                            ts[pos] = pd.Timestamp(next_ts) - median_wait[(act, next_act)]
 
-                ts_vals[idx] = cur_ts
+            # ----- negative waiting times (after previous) -----
+            if idx > 0:
+                prev_act = order[idx - 1]
+                if prev_act in acts:
+                    prev_pos = list(acts).index(prev_act)
+                    prev_ts = ts[prev_pos]
+                    cur_ts = ts[pos]
+                    if pd.notna(prev_ts) and pd.notna(cur_ts) and cur_ts < prev_ts:
+                        ts[pos] = pd.Timestamp(prev_ts) + median_wait[(prev_act, act)]
 
-        # 3d. Write repaired timestamps back to the global list
+        # --------------------------------------------------------------
+        # 4.3 forward/backward propagation for any remaining gaps
+        # --------------------------------------------------------------
+        known_idx = [i for i, t in enumerate(ts) if pd.notna(t)]
+        if known_idx:
+            first_known = known_idx[0]
+
+            # forward propagation
+            for i in range(first_known + 1, len(order)):
+                act = order[i]
+                if act not in acts:
+                    continue
+                pos = list(acts).index(act)
+                if pd.isna(ts[pos]):
+                    prev_act = order[i - 1]
+                    prev_pos = list(acts).index(prev_act)
+                    ts[pos] = pd.Timestamp(ts[prev_pos]) + median_wait[(prev_act, act)]
+
+            # backward propagation
+            for i in range(first_known - 1, -1, -1):
+                act = order[i]
+                if act not in acts:
+                    continue
+                pos = list(acts).index(act)
+                if pd.isna(ts[pos]):
+                    next_act = order[i + 1]
+                    next_pos = list(acts).index(next_act)
+                    ts[pos] = pd.Timestamp(ts[next_pos]) - median_wait[(act, next_act)]
+
+        # --------------------------------------------------------------
+        # 4.4 final fallback: global median per activity
+        # --------------------------------------------------------------
         for i, act in enumerate(order):
-            if act in act_pos:
-                idx = act_pos[act]
-                repaired_ts[indices[idx]] = ts_vals[idx]
+            if act not in acts:
+                continue
+            pos = list(acts).index(act)
+            if pd.isna(ts[pos]):
+                ts[pos] = global_median[act]
 
-    # ------------------------------------------------------------------
-    # 4. Assemble result DataFrame
-    # ------------------------------------------------------------------
-    result = pd.DataFrame({
-        "CaseID": df["CaseID"],
-        "Activity": df["Activity"],
-        "Timestamp_repaired": [ _format_iso(t) if pd.notna(t) else None
-                               for t in repaired_ts ]
-    })
+        g["_repaired"] = pd.to_datetime(ts)   # ensure pandas datetime dtype
+        repaired_frames.append(g)
 
-    return result
+    # ------------------------------------------------------------------ #
+    # 5. Assemble final result
+    # ------------------------------------------------------------------ #
+    result = pd.concat(repaired_frames, ignore_index=True)
+    # format as required ISO string (guaranteed no NaT after the steps above)
+    result["Timestamp_repaired"] = result["_repaired"].dt.strftime("%Y-%m-%dT%H:%M:%S")
+    return result[["CaseID", "Activity", "Timestamp_repaired"]]
