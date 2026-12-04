@@ -28,6 +28,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--llm", action="store_true", help="also run the two LLMs")
 parser.add_argument("--seeds", type=int, default=10, help="benchmark replicas for the reference methods")
 parser.add_argument("--llm-seeds", type=int, default=1, help="benchmark replicas scored per LLM run")
+parser.add_argument("--fix-retries", type=int, default=2,
+                    help="how many times a crashing LLM answer is sent back with its error for a fix")
 args = parser.parse_args()
 
 log = load_log()
@@ -71,18 +73,24 @@ if args.llm:
         for approach in llm_repair.APPROACHES:
             print(f"{label} ({cfg.model}) - {approach} ...", flush=True)
             # Generate the code; if it crashes on the real log, the error (never the answer
-            # key) is sent back once for a fix. Both attempts are scored.
+            # key) is sent back for a fix, up to --fix-retries times. The first try and the
+            # final code are scored.
             first_code, first_res = llm_repair.generate_code(cfg, approach)
             attempts = [(first_code, first_res, first_res)]
-            if first_res.ok and first_code:
-                _, _, err = llm_repair.execute(first_code, log)
-                if err:
-                    print(f"  first try failed on the real log ({err}); asking for a fix ...", flush=True)
-                    code2, res2 = llm_repair.fix_code(cfg, approach, first_code, err)
-                    attempts.append((code2, res2, llm_repair._add(first_res, res2)))
+            for _ in range(args.fix_retries):
+                code, res, total = attempts[-1]
+                if not (res.ok and code):
+                    break
+                _, _, err = llm_repair.execute(code, log)
+                if not err:
+                    break
+                print(f"  attempt {len(attempts)} failed on the real log ({err.splitlines()[-1]}); "
+                      "asking for a fix ...", flush=True)
+                code2, res2 = llm_repair.fix_code(cfg, approach, code, err)
+                attempts.append((code2, res2, llm_repair._add(total, res2)))
             slug = f"{label.replace(' ', '_')}_{approach}"
             for i, (code, _, _) in enumerate(attempts):
-                suffix = "" if i == len(attempts) - 1 else "_first_try"
+                suffix = "" if i == len(attempts) - 1 else ("_first_try" if i == 0 else f"_try{i + 1}")
                 (code_dir / f"{slug}{suffix}.py").write_text(f"# {cfg.model}, attempt {i + 1}\n{code}\n")
             for i, (code, res, total) in enumerate(attempts):
                 # Scored rows: the first try, and the final code (the first try again if it worked).
@@ -107,7 +115,7 @@ if args.llm:
                         repaired, elapsed, err = llm_repair.execute(code, damaged)
                         if err:
                             # Code that crashes counts as a fully failed (hallucinated) repair.
-                            target.append({**row, "status": f"code error: {err}", "exec_time_s": elapsed,
+                            target.append({**row, "status": f"code error: {err.splitlines()[-1]}", "exec_time_s": elapsed,
                                            "accuracy": 0.0, "precision": 0.0, "recall": 0.0, "f1": 0.0,
                                            "correction_acc": 0.0, "hallucination": 1.0})
                             continue

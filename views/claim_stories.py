@@ -41,7 +41,7 @@ ui.kpis([
     ("Duration", facts["total_duration"], f"average claim: {facts['average_case_duration']}"),
     ("Operational cost", f"${facts['total_cost_usd']:,}",
      f"{'+' if delta_cost >= 0 else '−'}${abs(delta_cost):,.0f} vs average", "alert" if delta_cost > 0 else "good"),
-    ("Bottleneck", b["activity"] if b else "–", f"{b['times_slower_than_typical']}× the usual wait" if b else "", "alert" if b and b["times_slower_than_typical"] > 1.3 else "accent"),
+    ("Bottleneck", b["activity"] if b else "–", f"{b['ratio_to_typical_wait']}× the usual wait" if b else "", "alert" if b and b["ratio_to_typical_wait"] > 1.3 else "accent"),
     ("Most expensive step", facts["most_expensive_step"], f"${steps['cost_usd'].max()}"),
 ])
 

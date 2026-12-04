@@ -76,13 +76,12 @@ fig = px.bar(long, x="variable", y="value", color="miner", barmode="group", labe
              range_y=[0, 1.05], title="Quality dimensions (higher is better)")
 st.plotly_chart(ui.style_fig(fig, 330), width="stretch")
 
-left, right = st.columns([1, 1])
-with left:
-    ui.section("Variants", "How many claims follow each order of steps.")
-    v = variants.copy()
-    v["variant"] = v["variant"].str.replace(" -> ", " → ")
-    st.dataframe(v, hide_index=True, width="stretch")
-with right:
-    ui.section("Directly-follows graph", "Every observed “A then B” transition with its frequency.")
-    st.image(str(dfg_path), width="stretch")
+# Stacked, full width: side by side the variant text was cut off and the graph was too small to read.
+ui.section("Variants", "How many claims follow each order of steps.")
+v = variants.copy()
+v["variant"] = v["variant"].str.replace(" -> ", " → ")
+st.dataframe(v, hide_index=True, width="stretch",
+             column_config={"variant": st.column_config.TextColumn("variant", width="large")})
+ui.section("Directly-follows graph", "Every observed “A then B” transition with its frequency.")
+st.image(str(dfg_path), width="stretch")
 ui.footer()

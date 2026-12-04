@@ -24,6 +24,22 @@ class UnsafeCodeError(ValueError):
     pass
 
 
+# The models often start with "import pandas as pd" out of habit. pd and np are already in
+# scope, so these two harmless imports are simply dropped instead of failing the answer.
+ALLOWED_IMPORTS = {("pandas", "pd"), ("numpy", "np")}
+
+
+def strip_allowed_imports(code: str) -> str:
+    tree = ast.parse(code)
+    drop = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import) and all((a.name, a.asname) in ALLOWED_IMPORTS for a in node.names):
+            drop.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+    if not drop:
+        return code
+    return "\n".join(line for i, line in enumerate(code.splitlines(), 1) if i not in drop)
+
+
 def check(code: str) -> None:
     tree = ast.parse(code)
     for node in ast.walk(tree):
@@ -37,6 +53,7 @@ def check(code: str) -> None:
 
 def run_snippet(code: str, df: pd.DataFrame, result_name: str = "result"):
     """Execute ``code`` with ``df``, ``pd`` and ``np`` in scope and return ``result``."""
+    code = strip_allowed_imports(code)
     check(code)
     scope = {"df": df.copy(), "pd": pd, "np": np, "__builtins__": SAFE_BUILTINS}
     exec(compile(code, "<llm-snippet>", "exec"), scope)

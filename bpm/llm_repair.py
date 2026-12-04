@@ -52,6 +52,13 @@ those, and leave every correct timestamp exactly as it is.
 You may use pandas, numpy, scipy and scikit-learn only. No file or network access, no printing.
 The code runs with Python {sys.version_info.major}.{sys.version_info.minor}, pandas {pd.__version__} and scikit-learn {sklearn.__version__}:
 write code for these versions{PANDAS3_NOTE}.
+
+Avoid these two bugs, which broke earlier answers:
+  - Keep CaseID as a normal column the whole time. Do not rely on groupby().apply() to keep the
+    grouping column; loop over `for case_id, g in df.groupby("CaseID", sort=False)` or use transform.
+  - Every output row must get a real timestamp. Never call .strftime() or .isoformat() on a value
+    that can be NaT: fill any time you could not estimate (e.g. from the previous event plus the
+    median wait) before formatting, or format the whole column with Series.dt.strftime.
 Reply with a single ```python code block containing the imports and the function."""
 
 FIX_PROMPT = """Your function `repair(df)` failed when it was run on the event log:
@@ -60,8 +67,8 @@ FIX_PROMPT = """Your function `repair(df)` failed when it was run on the event l
 {code}
 ```
 
-Error (last line of the traceback):
-    {error}
+Error (end of the traceback):
+{error}
 
 Fix the bug and return the complete corrected code, same task and same rules as before.
 Reply with a single ```python code block."""
@@ -87,6 +94,11 @@ exec(open(sys.argv[1]).read(), ns)
 df = pd.read_csv(sys.argv[2], dtype={"Timestamp": "string"})
 df["Timestamp"] = df["Timestamp"].astype(object).where(df["Timestamp"].notna(), None)
 out = ns["repair"](df.copy())
+if "CaseID" not in out.columns:          # grouping column moved to the index
+    out = out.reset_index()
+ts = out["Timestamp_repaired"]
+if pd.api.types.is_datetime64_any_dtype(ts):   # datetimes instead of ISO strings: format them here
+    out["Timestamp_repaired"] = ts.dt.strftime("%Y-%m-%dT%H:%M:%S")
 out[["CaseID", "Activity", "Timestamp_repaired"]].to_csv(sys.argv[3], index=False)
 """
 
@@ -128,7 +140,7 @@ def fix_code(cfg: llm_client.ModelConfig, approach: str, code: str,
 
 
 def generate_working_code(cfg: llm_client.ModelConfig, approach: str, log: pd.DataFrame,
-                          retries: int = 1) -> tuple[str, llm_client.LLMResult, list[tuple[str, str | None]]]:
+                          retries: int = 2) -> tuple[str, llm_client.LLMResult, list[tuple[str, str | None]]]:
     """Generate code and, if it crashes on the given (real) log, ask for a fix up to `retries` times.
 
     Only the error message is sent back, never the answer key, so a retry cannot leak
@@ -169,14 +181,15 @@ def execute(code: str, df: pd.DataFrame, timeout_s: int = 180) -> tuple[pd.DataF
             return None, time.perf_counter() - start, f"timeout after {timeout_s}s"
         elapsed = time.perf_counter() - start
         if proc.returncode != 0:
-            return None, elapsed, proc.stderr.strip().splitlines()[-1] if proc.stderr else "failed"
+            # Keep the end of the traceback: the line and the error, which the fix prompt needs.
+            return None, elapsed, "\n".join(proc.stderr.strip().splitlines()[-12:]) if proc.stderr else "failed"
         out = pd.read_csv(tmp / "out.csv")
     out["ts_repaired"] = pd.to_datetime(out["Timestamp_repaired"], errors="coerce", format="mixed")
     return out, elapsed, None
 
 
 def run(cfg: llm_client.ModelConfig, approach: str, df: pd.DataFrame,
-        retries: int = 1) -> LLMRepairRun:
+        retries: int = 2) -> LLMRepairRun:
     code, res, history = generate_working_code(cfg, approach, df, retries)
     first_error = history[0][1] if history else None
     if not res.ok or not code:

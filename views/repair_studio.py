@@ -79,7 +79,7 @@ with tab_ai:
         st.code(llm_repair.APPROACHES[approach or "statistical"], language="markdown")
     if st.button("Generate and test repair code", type="primary", icon=":material/play_arrow:", disabled=not cfg.api_key):
         with st.spinner(f"{cfg.model} is writing code…"):
-            # If the code crashes on the real log, the error is sent back once for a fix.
+            # If the code crashes on the real log, the error is sent back (up to twice) for a fix.
             code, res, history = llm_repair.generate_working_code(cfg, approach or "statistical", log)
         st.session_state["repair_run"] = (code, res, approach or "statistical", int(seed), history)
     run = st.session_state.get("repair_run")
@@ -87,8 +87,10 @@ with tab_ai:
         code, res, appr, sd, history = run
         ui.usage_caption(res)
         if len(history) > 1:
-            st.info(f"The first version crashed ({history[0][1]}), so the error was sent back once and "
-                    "the AI fixed its code. Time and tokens above include both calls.")
+            fixed = history[-1][1] is None
+            st.info(f"The first version crashed ({history[0][1].splitlines()[-1]}), so the error was sent back to the AI "
+                    f"{len(history) - 1} time(s)" + (" and it fixed its code." if fixed else ", but it still crashes.")
+                    + " Time and tokens above include all calls.")
         if not res.ok:
             st.error(res.error)
         else:
@@ -97,7 +99,7 @@ with tab_ai:
             damaged, truth = make_benchmark(log, sd)
             repaired, elapsed, err = llm_repair.execute(code, damaged)
             if err:
-                st.error(f"The generated code failed on the benchmark: {err}")
+                st.error(f"The generated code failed on the benchmark: {err.splitlines()[-1]}")
             else:
                 s = score(repaired, damaged, truth)
                 ui.kpis([
